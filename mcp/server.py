@@ -176,6 +176,7 @@ def build_dashboard_payload(limit: int = 30, include_archived: bool = False) -> 
         })
     items.sort(key=lambda x: (x["sizeBytes"], x["turns"]), reverse=True)
     return {
+        "hasServiceApi": bool(os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()),
         "summary": {
             "total": len(items),
             "red": counts["RED"],

@@ -103,7 +103,19 @@ def transcript_stats(conv_id: str) -> tuple[int, int]:
     try:
         with tpath.open("r", encoding="utf-8", errors="replace") as f:
             for line in f:
-                if '"USER_INPUT"' in line or '"source":"USER"' in line or '"PLANNER_RESPONSE"' in line:
+                if '"USER_INPUT"' not in line and '"source":"USER"' not in line and '"PLANNER_RESPONSE"' not in line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                t = obj.get("type", "")
+                src = obj.get("source", "")
+                content = obj.get("content") or ""
+                if t == "USER_INPUT" or src == "USER":
+                    if clean_user_text(content):
+                        turns += 1
+                elif t == "PLANNER_RESPONSE" and content.strip():
                     turns += 1
     except Exception:
         pass
@@ -126,18 +138,26 @@ def list_conversations_disk(limit: int = 20) -> list:
         try:
             with tpath.open("r", encoding="utf-8", errors="replace") as f:
                 for line in f:
+                    if '"USER_INPUT"' not in line and '"source":"USER"' not in line and "<USER_REQUEST>" not in line:
+                        continue
                     obj = json.loads(line)
                     if obj.get("type") == "USER_INPUT" or obj.get("source") == "USER":
-                        txt = clean_user_text(obj.get("content", "") or "")
+                        raw = obj.get("content", "") or ""
+                        if "<SYSTEM_MESSAGE>" in raw and "<USER_REQUEST>" not in raw:
+                            continue
+                        txt = clean_user_text(raw)
                         if txt:
-                            first_user = txt.replace("\n", " ")[:60]
+                            first_user = re.sub(r"\s+", " ", txt)[:60]
                             break
         except Exception:
             pass
+        # Skip subagent / background-only folders that have no real user prompt
+        if not first_user:
+            continue
         rows.append({
             "id": d.name,
-            "runState": "UNKNOWN",
-            "title": first_user or "(untitled)",
+            "runState": "LOCAL",
+            "title": first_user,
             "projectId": "",
             "updateTime": datetime.fromtimestamp(mtime).isoformat(timespec="seconds"),
             "_mtime": mtime,
@@ -306,11 +326,9 @@ def search_conversations(query: str, limit: int = 10, max_hits_per_conv: int = 2
         return []
 
     results = []
-    # Scan known conversations first, then any extra folders on disk
+    # Scan only real user conversations (skip subagent/system-only folders)
     seen_ids = set()
-    scan_ids = [c["id"] for c in convs] + [
-        d.name for d in brain.iterdir() if d.is_dir() and d.name not in meta_map
-    ]
+    scan_ids = [c["id"] for c in convs]
 
     for cid in scan_ids:
         if cid in seen_ids:
@@ -565,7 +583,7 @@ def update_conversation_badge(conv_id: str, clear: bool = False, title_hint: str
     if not base_title:
         try:
             resp = call_conversation_service("GetConversation", {"conversationId": conv_id})
-            conv = resp.get("conversation") or {}
+            conv = resp.get("conversation") or resp
             ann = conv.get("annotations") or {}
             st = conv.get("state") or {}
             base_title = ann.get("title") or st.get("summary") or ""
