@@ -593,7 +593,8 @@ def update_conversation_badge(conv_id: str, clear: bool = False, title_hint: str
         return {"id": conv_id, "skipped": True, "reason": "no_title"}
 
     clean = strip_health_badge(base_title)
-    new_title = clean if clear else f"{icon} {clean}"
+    # Warn-only mode: keep healthy (GREEN) titles clean without a dot; only highlight YELLOW / RED
+    new_title = clean if (clear or code == "GREEN") else f"{icon} {clean}"
     if new_title == base_title:
         return {"id": conv_id, "title": new_title, "changed": False, "healthCode": code}
 
