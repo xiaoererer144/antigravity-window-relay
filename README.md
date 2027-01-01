@@ -1,42 +1,51 @@
 # Window Relay · 跨窗记忆接力与会话管家
 
 ![Antigravity Plugin](https://img.shields.io/badge/Antigravity-Plugin-6366F1?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.1.0-10B981?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.0.0-10B981?style=flat-square)
+![MCP App](https://img.shields.io/badge/MCP%20App-Sidebar%20%2B%20Side%20Pane-8B5CF6?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B%20stdlib%20only-3B82F6?style=flat-square)
-![Zero Daemon](https://img.shields.io/badge/Background%20RAM-0%20MB-F59E0B?style=flat-square)
+![Zero Deps](https://img.shields.io/badge/pip%20%2F%20npm-Zero%20Install-F59E0B?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-slate?style=flat-square)
 
-> **Zero-daemon session & memory toolkit for Google Antigravity.**  
-> **零后台常驻、零数据库的 Antigravity 跨窗记忆接力与会话管家——一键拉记忆、换新窗续命、全机搜历史、体检臃肿窗口、导出 `HANDOFF.md` 与安全归档。**
+> **Zero-dependency Antigravity session & memory suite: auto left-sidebar health badges (`🟢/🟡/🔴`), interactive MCP App dashboard, cross-window memory handoff, full-text history search, `HANDOFF.md` export, and safe archiving.**  
+> **零依赖的 Antigravity 跨窗记忆接力与可视化会话管家——左侧对话列表自动亮 `🟢/🟡/🔴` 健康灯 + 官方 MCP App 可视化仪表盘（无需问 AI，鼠标一点即查即换窗）！**
 
 ---
 
-## Why Window Relay? / 为什么做这个插件？
+## What's New in v2.0.0 / 2.0 重大升级
 
-Long Antigravity conversations accumulate massive tool logs and context until even a simple reply feels sluggish or hangs. Meanwhile, heavy third-party "memory bank" servers require Docker, SQLite/vector databases, and eat RAM in the background.
+1. **🚦 Auto Left-Sidebar Health Badges (`hooks.json`) / 左侧对话列表自动亮红黄绿灯**
+   - A lightweight `Stop` lifecycle hook (`< 0.1s`) automatically prefixes your active conversation title in the left sidebar with `🟢` (Healthy), `🟡` (Growing), or `🔴` (Bloated — relay recommended).
+   - Glance at your sidebar anytime — **no need to ask the AI to check!** (And you can clear/restore all titles with one click.)
+2. **🖥️ Official Interactive MCP App Dashboard (`mcp_config.json`) / 官方可视化仪表盘**
+   - Opens right inside Antigravity as a **Left Sidebar full-page view (`global`)** or **Right Side Pane (`aux_pane`)**!
+   - Visual `🟢/🟡/🔴` bloat progress bars, live cross-window full-text search box, one-click **🚀 Relay to Fresh Window**, **👁 Preview Digest**, **📄 Export `HANDOFF.md`**, **📦 Safe Archive**, and **🚦 Sync / Clear Sidebar Badges** — **100% point-and-click, zero prompting needed.**
+3. **⚡ Zero `pip install` / Zero `npm install` for End Users**
+   - Pure Python 3 standard library stdio MCP server + pre-bundled self-contained single-file HTML (`mcp/app.html`).
 
-**Window Relay** gives you a complete **4-in-1 session toolkit** using **only Python 3 standard library** and **Antigravity's official local `ConversationService` + `transcript.jsonl`**:
+---
 
-| Feature / 功能 | Command | What It Solves / 解决什么痛点 |
+## Feature Matrix / 核心功能矩阵
+
+| Feature / 功能 | Surface / 入口 | What It Solves / 解决什么痛点 |
 | :--- | :--- | :--- |
-| **1. Cross-Window Memory Relay**<br>跨窗记忆接力 | `extract` / `spawn` | Condense a 300-turn slow/stuck window in <1s and inject high-signal memory into the current window or spawn a fresh preloaded window. |
-| **2. Full-Text Memory Search**<br>跨窗全文搜记忆 | `search <keywords>` | Instantly search across all local conversation transcripts ("where did I configure X last week?") with direct `conversation://` jump links. |
-| **3. Session Health Check**<br>窗口健康度体检 | `health` / `list` | Rank conversations by transcript size & turn count with 🟢 / 🟡 / 🔴 bloat indicators so you know when to `/compact` or relay. |
-| **4. Export & Safe Archive**<br>导出快照 & 安全归档 | `export` / `archive` | Export a clean `HANDOFF.md` milestone snapshot for any repo, and safely archive old windows without deleting logs. |
+| **Auto Sidebar Health Badges**<br>左侧列表红黄绿健康灯 | Left Sidebar (`Stop` Hook + `badge`) | See at a glance which windows are getting bloated (`🟢` / `🟡` / `🔴`) without asking the AI. |
+| **Interactive MCP App Dashboard**<br>可视化会话仪表盘 | Sidebar (`Window Relay`) + Side Pane (`+`) | Point-and-click health bars, search box, digest preview, export, archive, and relay buttons. |
+| **Cross-Window Memory Relay**<br>跨窗记忆接力 | Dashboard / Chat (`extract` + `spawn`) | Condense a 300-turn slow/stuck window in <1s and spawn a fresh preloaded window via `CreateConversation`. |
+| **Full-Text Memory Search**<br>跨窗全文搜记忆 | Dashboard / Chat (`search`) | Search across all local `transcript.jsonl` logs in milliseconds with ranked context snippets. |
+| **Export & Safe Archive**<br>导出快照 & 安全归档 | Dashboard / Chat (`export` / `archive`) | Export `HANDOFF.md` snapshots and safely archive finished bloated windows without deleting logs. |
 
 ---
 
-## How It Works / 工作原理
+## Architecture / 架构流程
 
 ```mermaid
 flowchart LR
-    A["Old Slow / Stuck Window<br/>transcript.jsonl"] --> B["relay_extract.py<br/>(Python 3 stdlib · < 1s)"]
-    B --> C["Strip Tool Noise &<br/>Redact API Keys"]
-    C --> D["High-Signal Digest<br/>Goals · Decisions · Paths"]
-    D --> E["Current Window<br/>Instant Takeover"]
-    D --> F["CreateConversation API<br/>Fresh Relay Window"]
-    D --> G["HANDOFF.md<br/>Milestone Snapshot"]
-    F -. "optional --archive-source" .-> H["Safe Archive Old Window"]
+    H["Antigravity Stop Hook<br/>(hooks.json · <0.1s)"] --> B["Auto Update Sidebar Title<br/>🟢 / 🟡 / 🔴"]
+    UI["Official MCP App UI<br/>Sidebar & Side Pane<br/>(mcp/app.html)"] <--> S["Zero-Dep Stdio MCP Server<br/>(mcp/server.py · stdlib)"]
+    S <--> E["relay_extract.py"]
+    E <--> T["Local transcript.jsonl<br/>(Read-Only + Secret Redaction)"]
+    E <--> API["Official ConversationService<br/>List · Update · Create"]
 ```
 
 ---
@@ -58,52 +67,36 @@ chmod +x install.sh && ./install.sh
 ```
 
 ### Manual Install / 手动安装
-Copy `plugin.json`, `assets/`, `rules/`, `skills/`, `README.md`, and `LICENSE` into:
+Copy `plugin.json`, `hooks.json`, `mcp_config.json`, `mcp/`, `assets/`, `rules/`, `skills/`, `README.md`, and `LICENSE` into:
 - **Windows**: `%USERPROFILE%\.gemini\config\plugins\window-relay\`
 - **macOS / Linux**: `~/.gemini/config/plugins/window-relay/`
 
-Antigravity auto-discovers the plugin immediately (refresh/restart UI only if you want the card to appear right away in Plugins Manager).
+> **Tip**: After installing, open **Window Relay** directly from Antigravity's left sidebar or right side-pane `+` menu (refresh/restart the desktop UI once if the new sidebar icon hasn't appeared yet).
 
 ---
 
-## Natural Language Usage / 自然语言触发示例
+## Usage / 使用方式
 
-Just talk to Antigravity in any window:
+### 1. Visual Dashboard (Zero Typing!)
+- Click **Window Relay** in the left sidebar or the right side pane `+` menu.
+- Click **🚦 点亮左侧灯** to badge all existing sidebar titles at once, type in the search bar to search all past conversations, or click **🚀 换新窗** / **📦 归档** on any card.
 
-- **拉取旧窗口记忆**：`帮我接力上一个窗口的记忆` / `把正在运行中的旧窗口进度拉过来`
-- **一键换新窗续命**：`当前窗口太卡了，帮我浓缩记忆并直接新开一个干净窗口接着干，顺便归档旧窗口`
-- **全机跨窗搜记忆**：`跨窗口搜一下我之前在哪个对话里配过 ComfyUI`
-- **对话健康度体检**：`给我的对话窗口做一次健康体检，看看哪些太臃肿了`
-- **导出交接文档**：`把当前窗口导出成一份 HANDOFF.md`
+### 2. Natural Language in Any Chat Window
+- `打开 Window Relay 仪表盘`
+- `把左侧对话列表全部亮起健康灯` / `清除左侧健康灯`
+- `跨窗口搜一下我之前在哪个对话里聊过 ComfyUI`
+- `把正在运行/卡住的旧窗口整理成交接摘要，并一键新开干净窗口接着干`
 
----
-
-## Standalone CLI Examples / 命令行直接用法
-
-`skills/window-relay/scripts/relay_extract.py` runs standalone with **zero third-party packages**:
-
+### 3. Standalone CLI
 ```bash
-# 1. List recent windows with size, turns, and health icon
 python skills/window-relay/scripts/relay_extract.py list --limit 15
-
-# 2. Health report (heaviest windows first)
 python skills/window-relay/scripts/relay_extract.py health --limit 10
-
-# 3. Full-text search across all local windows (space-separated AND match)
+python skills/window-relay/scripts/relay_extract.py badge all          # Add 🟢/🟡/🔴 to sidebar titles
+python skills/window-relay/scripts/relay_extract.py badge all --clear  # Restore original titles
 python skills/window-relay/scripts/relay_extract.py search "ComfyUI LoRA"
-
-# 4. Extract high-signal digest ('running', 'latest', 'current', UUID/prefix, or title keyword)
 python skills/window-relay/scripts/relay_extract.py extract latest --max-turns 30
-
-# 5. Export a structured Markdown snapshot
 python skills/window-relay/scripts/relay_extract.py export latest --out HANDOFF.md
-
-# 6. Spawn a fresh preloaded window (and optionally archive the old one)
-python skills/window-relay/scripts/relay_extract.py spawn --title "Relay Session" --prompt-file handoff.txt --archive-source latest
-
-# 7. Safely archive / unarchive any window
 python skills/window-relay/scripts/relay_extract.py archive <conversation_id>
-python skills/window-relay/scripts/relay_extract.py archive <conversation_id> --unarchive
 ```
 
 ---
@@ -117,10 +110,9 @@ python -m unittest discover -s tests -v
 ---
 
 ## Privacy & Safety / 隐私与安全
-- **100% Local**: Reads only your local Antigravity `transcript.jsonl` and calls the official local `ConversationService` endpoint.
-- **Zero Background Footprint**: No daemons, no background RAM usage, no external databases.
-- **Secret Redaction**: Automatically masks `Bearer` tokens and common API key prefixes (`sk-`, `AIza`, `ghp_`) during extraction and search snippets.
-- **Non-Destructive**: Archiving hides old windows cleanly via `UpdateConversation(archived=true)` without deleting history.
+- **100% Local**: Reads only your local `transcript.jsonl` and calls the official local `ConversationService` endpoint.
+- **Secret Redaction**: Automatically masks `Bearer` tokens and common API key prefixes (`sk-`, `AIza`, `ghp_`).
+- **Non-Destructive**: Archiving hides old windows via `UpdateConversation(archived=true)` without deleting logs; sidebar badges can be cleared cleanly at any time.
 
 ## License
 MIT License — see [LICENSE](./LICENSE).

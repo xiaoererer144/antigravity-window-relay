@@ -1,0 +1,11 @@
+{
+  "window-relay-health-badge": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python skills/window-relay/scripts/relay_extract.py badge-hook",
+        "timeout": 5
+      }
+    ]
+  }
+}

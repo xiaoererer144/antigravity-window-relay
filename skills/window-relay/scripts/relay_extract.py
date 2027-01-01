@@ -549,6 +549,73 @@ def cmd_archive(args):
     }, ensure_ascii=False, indent=2))
 
 
+BADGE_PREFIX_RE = re.compile(r"^(?:[🟢🟡🔴]\s*)+")
+
+
+def strip_health_badge(title: str) -> str:
+    return BADGE_PREFIX_RE.sub("", title or "").strip()
+
+
+def update_conversation_badge(conv_id: str, clear: bool = False, title_hint: str = "") -> dict:
+    sz, turns = transcript_stats(conv_id)
+    code, label = classify_health(sz, turns)
+    icon = label.split(" ")[0]
+
+    base_title = title_hint
+    if not base_title:
+        try:
+            resp = call_conversation_service("GetConversation", {"conversationId": conv_id})
+            conv = resp.get("conversation") or {}
+            ann = conv.get("annotations") or {}
+            st = conv.get("state") or {}
+            base_title = ann.get("title") or st.get("summary") or ""
+        except Exception:
+            base_title = ""
+    if not base_title:
+        return {"id": conv_id, "skipped": True, "reason": "no_title"}
+
+    clean = strip_health_badge(base_title)
+    new_title = clean if clear else f"{icon} {clean}"
+    if new_title == base_title:
+        return {"id": conv_id, "title": new_title, "changed": False, "healthCode": code}
+
+    call_conversation_service(
+        "UpdateConversation",
+        {"conversationId": conv_id, "annotations": {"title": new_title}},
+    )
+    return {"id": conv_id, "title": new_title, "changed": True, "healthCode": code}
+
+
+def cmd_badge(args):
+    if args.target.lower() == "all":
+        rows = list_conversations(limit=args.limit, include_archived=False)
+        results = []
+        for r in rows:
+            try:
+                results.append(update_conversation_badge(r["id"], clear=args.clear, title_hint=r.get("title", "")))
+            except Exception as exc:
+                results.append({"id": r["id"], "error": str(exc)})
+        print(json.dumps(results, ensure_ascii=False, indent=2))
+        return
+
+    conv_id, meta = resolve_target_id(args.target)
+    res = update_conversation_badge(conv_id, clear=args.clear, title_hint=meta.get("title", ""))
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+
+
+def cmd_badge_hook(_args):
+    # Antigravity Stop hook: read JSON payload from stdin, update sidebar badge silently, print {}
+    try:
+        raw = sys.stdin.read()
+        payload = json.loads(raw) if raw.strip() else {}
+        conv_id = payload.get("conversationId") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
+        if conv_id:
+            update_conversation_badge(conv_id, clear=False)
+    except Exception:
+        pass
+    print("{}")
+
+
 def cmd_spawn(args):
     if args.prompt_file:
         prompt_text = Path(args.prompt_file).read_text(encoding="utf-8")
@@ -629,6 +696,15 @@ def main():
     p_arc.add_argument("target", help="Conversation ID, prefix, title keyword, 'running', 'latest', or 'current'")
     p_arc.add_argument("--unarchive", action="store_true")
     p_arc.set_defaults(func=cmd_archive)
+
+    p_badge = sub.add_parser("badge", help="Add or clear 🟢/🟡/🔴 health badges on sidebar titles")
+    p_badge.add_argument("target", help="'all', 'current', 'latest', UUID/prefix, or title keyword")
+    p_badge.add_argument("--clear", action="store_true", help="Remove health badges and restore original titles")
+    p_badge.add_argument("--limit", type=int, default=30)
+    p_badge.set_defaults(func=cmd_badge)
+
+    p_bh = sub.add_parser("badge-hook", help="Internal Stop hook handler for auto sidebar health badges")
+    p_bh.set_defaults(func=cmd_badge_hook)
 
     p_sp = sub.add_parser("spawn", help="Create a new conversation preloaded with a handoff prompt")
     p_sp.add_argument("--title", default="")

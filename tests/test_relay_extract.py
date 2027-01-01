@@ -1,11 +1,14 @@
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT_DIR = Path(__file__).resolve().parents[1] / "skills" / "window-relay" / "scripts"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT_DIR = REPO_ROOT / "skills" / "window-relay" / "scripts"
+MCP_SERVER = REPO_ROOT / "mcp" / "server.py"
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import relay_extract as rext  # noqa: E402
@@ -27,11 +30,12 @@ class TestWindowRelay(unittest.TestCase):
         self.assertIn("[REDACTED]", redacted)
         self.assertIn("[REDACTED_KEY]", redacted)
 
-    def test_classify_health(self):
+    def test_classify_health_and_strip_badge(self):
         self.assertEqual(rext.classify_health(50_000, 10)[0], "GREEN")
         self.assertEqual(rext.classify_health(500_000, 20)[0], "YELLOW")
         self.assertEqual(rext.classify_health(2_000_000, 20)[0], "RED")
         self.assertEqual(rext.classify_health(100_000, 160)[0], "RED")
+        self.assertEqual(rext.strip_health_badge("🔴 🟡 豆包语音输入"), "豆包语音输入")
 
     def test_extract_and_search_on_temp_brain(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -80,6 +84,31 @@ class TestWindowRelay(unittest.TestCase):
                     os.environ.pop("ANTIGRAVITY_LS_ADDRESS", None)
                 else:
                     os.environ["ANTIGRAVITY_LS_ADDRESS"] = old_ls
+
+    def test_mcp_stdio_server_protocol(self):
+        reqs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+            {"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "ui://window-relay/dashboard.html"}},
+        ]
+        proc = subprocess.run(
+            [sys.executable, str(MCP_SERVER)],
+            input="\n".join(json.dumps(r) for r in reqs) + "\n",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = [json.loads(l) for l in proc.stdout.strip().splitlines() if l.strip()]
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "window-relay-ui")
+        tool_names = [t["name"] for t in lines[1]["result"]["tools"]]
+        self.assertIn("open_dashboard", tool_names)
+        self.assertIn("app_sync_badges", tool_names)
+        res_content = lines[2]["result"]["contents"][0]
+        self.assertEqual(res_content["mimeType"], "text/html;profile=mcp-app")
+        self.assertIn("<!doctype html>", res_content["text"].lower())
 
 
 if __name__ == "__main__":
