@@ -1,0 +1,18 @@
+{
+  "name": "window-relay",
+  "displayName": "Window Relay · 跨窗记忆接力",
+  "version": "1.1.0",
+  "description": "Zero-daemon Antigravity session & memory toolkit: cross-window memory handoff, full-text history search, context bloat health checks, HANDOFF.md export, and safe old-window archiving.",
+  "author": {
+    "name": "xiaoererer144",
+    "url": "https://github.com/xiaoererer144"
+  },
+  "homepage": "https://github.com/xiaoererer144/antigravity-window-relay",
+  "repository": "https://github.com/xiaoererer144/antigravity-window-relay",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "给我的历史窗口做一次健康体检，看看哪些窗口太臃肿该换新了",
+    "跨窗口搜一下我之前在哪个对话里聊过某个关键词",
+    "把正在运行/卡住的旧窗口浓缩记忆，一键换新窗续命并归档旧窗口"
+  ]
+}
