@@ -87,9 +87,9 @@ def format_bytes(num_bytes: int) -> str:
 
 
 def classify_health(size_bytes: int, turns: int) -> tuple[str, str]:
-    if size_bytes >= 1_500_000 or turns >= 150:
+    if size_bytes >= 1_800_000 or turns >= 320:
         return "RED", "🔴 Bloated (relay recommended)"
-    if size_bytes >= 400_000 or turns >= 60:
+    if size_bytes >= 1_000_000 or turns >= 180:
         return "YELLOW", "🟡 Growing (consider /compact)"
     return "GREEN", "🟢 Healthy"
 

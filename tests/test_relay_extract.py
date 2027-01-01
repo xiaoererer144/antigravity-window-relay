@@ -31,10 +31,11 @@ class TestWindowRelay(unittest.TestCase):
         self.assertIn("[REDACTED_KEY]", redacted)
 
     def test_classify_health_and_strip_badge(self):
-        self.assertEqual(rext.classify_health(50_000, 10)[0], "GREEN")
-        self.assertEqual(rext.classify_health(500_000, 20)[0], "YELLOW")
-        self.assertEqual(rext.classify_health(2_000_000, 20)[0], "RED")
-        self.assertEqual(rext.classify_health(100_000, 160)[0], "RED")
+        self.assertEqual(rext.classify_health(500_000, 120)[0], "GREEN")
+        self.assertEqual(rext.classify_health(1_100_000, 80)[0], "YELLOW")
+        self.assertEqual(rext.classify_health(500_000, 200)[0], "YELLOW")
+        self.assertEqual(rext.classify_health(2_000_000, 50)[0], "RED")
+        self.assertEqual(rext.classify_health(500_000, 330)[0], "RED")
         self.assertEqual(rext.strip_health_badge("🔴 🟡 豆包语音输入"), "豆包语音输入")
 
     def test_extract_and_search_on_temp_brain(self):

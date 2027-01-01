@@ -172,7 +172,7 @@ def build_dashboard_payload(limit: int = 30, include_archived: bool = False) -> 
             "healthCode": code,
             "healthIcon": label.split(" ")[0],
             "healthLabel": label,
-            "bloatPct": min(100, int(max(sz / 1_500_000, turns / 150) * 100)),
+            "bloatPct": min(100, int(max(sz / 1_800_000, turns / 320) * 100)),
         })
     items.sort(key=lambda x: (x["sizeBytes"], x["turns"]), reverse=True)
     return {
