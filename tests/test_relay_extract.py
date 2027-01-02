@@ -31,12 +31,14 @@ class TestWindowRelay(unittest.TestCase):
         self.assertIn("[REDACTED_KEY]", redacted)
 
     def test_classify_health_and_strip_badge(self):
-        self.assertEqual(rext.classify_health(500_000, 120)[0], "GREEN")
-        self.assertEqual(rext.classify_health(1_100_000, 80)[0], "YELLOW")
-        self.assertEqual(rext.classify_health(500_000, 200)[0], "YELLOW")
-        self.assertEqual(rext.classify_health(2_000_000, 50)[0], "RED")
-        self.assertEqual(rext.classify_health(500_000, 330)[0], "RED")
+        self.assertEqual(rext.classify_health(300_000, 80, last_ctx=150_000, recent_latency=0.3, base_latency=0.2)[0], "GREEN")
+        self.assertEqual(rext.classify_health(500_000, 120, last_ctx=300_000, recent_latency=0.4, base_latency=0.2)[0], "YELLOW")
+        self.assertEqual(rext.classify_health(500_000, 120, last_ctx=420_000, recent_latency=0.4, base_latency=0.2)[0], "RED")
+        self.assertEqual(rext.classify_health(500_000, 120, last_ctx=120_000, recent_latency=1.5, base_latency=0.2)[0], "RED")
         self.assertEqual(rext.strip_health_badge("🔴 🟡 豆包语音输入"), "豆包语音输入")
+        self.assertTrue(rext.is_window_stalled("RUN_STATE_RUNNING", {"lastLogAgeMin": 5.0}, is_current=False))
+        self.assertTrue(rext.is_window_stalled("LOCAL", {"lastLogAgeMin": 4.0, "awaitingReply": True}, is_current=False))
+        self.assertFalse(rext.is_window_stalled("RUN_STATE_RUNNING", {"lastLogAgeMin": 5.0}, is_current=True))
 
     def test_extract_and_search_on_temp_brain(self):
         with tempfile.TemporaryDirectory() as tmp:

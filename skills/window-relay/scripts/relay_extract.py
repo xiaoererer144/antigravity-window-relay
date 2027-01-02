@@ -86,20 +86,71 @@ def format_bytes(num_bytes: int) -> str:
     return f"{num_bytes} B"
 
 
-def classify_health(size_bytes: int, turns: int) -> tuple[str, str]:
-    if size_bytes >= 1_800_000 or turns >= 320:
-        return "RED", "🔴 Bloated (relay recommended)"
-    if size_bytes >= 1_000_000 or turns >= 180:
+def format_tokens(num_tokens: int) -> str:
+    if num_tokens >= 1_000_000:
+        return f"{num_tokens / 1_000_000:.2f}M tok"
+    if num_tokens >= 1_000:
+        return f"{num_tokens / 1_000:.0f}k tok"
+    return f"{num_tokens} tok"
+
+
+def classify_health(
+    size_bytes: int,
+    turns: int,
+    last_ctx: int = 0,
+    recent_latency: float = 0.0,
+    base_latency: float = 0.0,
+    max_ctx: int = 0,
+) -> tuple[str, str]:
+    peak_ctx = max(last_ctx, max_ctx)
+    slow_red = recent_latency >= 1.2 and recent_latency >= (base_latency + 0.8)
+    slow_yellow = recent_latency >= 0.8 and recent_latency >= (base_latency + 0.5)
+
+    if (
+        slow_red
+        or last_ctx >= 400_000
+        or (size_bytes >= 1_000_000 and peak_ctx >= 350_000)
+        or (peak_ctx == 0 and size_bytes >= 1_500_000)
+    ):
+        return "RED", "🔴 Slow / Heavy (relay recommended)"
+
+    if (
+        slow_yellow
+        or last_ctx >= 260_000
+        or peak_ctx >= 400_000
+        or (size_bytes >= 750_000 and turns >= 180)
+        or (peak_ctx == 0 and size_bytes >= 800_000)
+    ):
         return "YELLOW", "🟡 Growing (consider /compact)"
-    return "GREEN", "🟢 Healthy"
+
+    return "GREEN", "🟢 Fast & Healthy"
 
 
-def transcript_stats(conv_id: str) -> tuple[int, int]:
+def transcript_metrics(conv_id: str) -> dict:
     tpath = get_brain_root() / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
     if not tpath.is_file():
-        return 0, 0
-    size_bytes = tpath.stat().st_size
+        return {
+            "sizeBytes": 0,
+            "turns": 0,
+            "lastCtxTokens": 0,
+            "maxCtxTokens": 0,
+            "baseLatencySec": 0.0,
+            "recentLatencySec": 0.0,
+            "latencySamples": 0,
+            "lastLogAgeMin": 0.0,
+            "awaitingReply": False,
+            "lastUserPrompt": "",
+        }
+    st = tpath.stat()
+    size_bytes = st.st_size
+    last_log_age_min = round(max(0.0, (datetime.now().timestamp() - st.st_mtime) / 60.0), 1)
     turns = 0
+    last_ctx = 0
+    max_ctx = 0
+    user_ts = None
+    latencies = []
+    last_meaningful_role = ""
+    last_user_prompt = ""
     try:
         with tpath.open("r", encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -112,14 +163,72 @@ def transcript_stats(conv_id: str) -> tuple[int, int]:
                 t = obj.get("type", "")
                 src = obj.get("source", "")
                 content = obj.get("content") or ""
+                ts_s = obj.get("created_at") or ""
+                ts = None
+                if ts_s:
+                    try:
+                        ts = datetime.fromisoformat(ts_s.replace("Z", "+00:00"))
+                    except Exception:
+                        ts = None
+
                 if t == "USER_INPUT" or src == "USER":
-                    if clean_user_text(content):
+                    cleaned = clean_user_text(content)
+                    if cleaned:
                         turns += 1
-                elif t == "PLANNER_RESPONSE" and content.strip():
-                    turns += 1
+                        last_meaningful_role = "USER"
+                        last_user_prompt = redact_secrets(cleaned[:500])
+                        if ts:
+                            user_ts = ts
+                elif t == "PLANNER_RESPONSE":
+                    ctx = (obj.get("input_tokens") or 0) + (obj.get("cache_read_tokens") or 0)
+                    if ctx > 0:
+                        last_ctx = ctx
+                        if ctx > max_ctx:
+                            max_ctx = ctx
+                    if user_ts and ts:
+                        dt = (ts - user_ts).total_seconds()
+                        if 0 <= dt <= 300:
+                            latencies.append(dt)
+                        user_ts = None
+                    if content.strip():
+                        turns += 1
+                        last_meaningful_role = "AI"
     except Exception:
         pass
-    return size_bytes, turns
+
+    base_lat = round(sum(latencies[:5]) / len(latencies[:5]), 1) if latencies else 0.0
+    recent_lat = round(sum(latencies[-5:]) / len(latencies[-5:]), 1) if latencies else 0.0
+    return {
+        "sizeBytes": size_bytes,
+        "turns": turns,
+        "lastCtxTokens": last_ctx,
+        "maxCtxTokens": max_ctx,
+        "baseLatencySec": base_lat,
+        "recentLatencySec": recent_lat,
+        "latencySamples": len(latencies),
+        "lastLogAgeMin": last_log_age_min,
+        "awaitingReply": last_meaningful_role == "USER",
+        "lastUserPrompt": last_user_prompt,
+    }
+
+
+def is_window_stalled(run_state: str, metrics: dict, is_current: bool = False, threshold_min: float = 3.0) -> bool:
+    if is_current:
+        return False
+    age = metrics.get("lastLogAgeMin", 0.0)
+    if age < threshold_min:
+        return False
+    if run_state == "RUN_STATE_RUNNING":
+        return True
+    # Disk-only fallback: last entry is an unanswered user prompt sitting idle for 3..1440 min
+    if run_state == "LOCAL" and metrics.get("awaitingReply") and age <= 1440.0:
+        return True
+    return False
+
+
+def transcript_stats(conv_id: str) -> tuple[int, int]:
+    m = transcript_metrics(conv_id)
+    return m["sizeBytes"], m["turns"]
 
 
 def list_conversations_disk(limit: int = 20) -> list:
@@ -285,7 +394,15 @@ def extract_conversation(target: str, max_turns: int = 30, head_turns: int = 4, 
                 turns.append({"role": role, "step": step_idx, "text": text})
 
     total = len(turns)
-    health_code, health_label = classify_health(size_bytes, total)
+    metrics = transcript_metrics(conv_id)
+    health_code, health_label = classify_health(
+        size_bytes,
+        total,
+        last_ctx=metrics["lastCtxTokens"],
+        recent_latency=metrics["recentLatencySec"],
+        base_latency=metrics["baseLatencySec"],
+        max_ctx=metrics["maxCtxTokens"],
+    )
     if total <= head_turns + max_turns:
         selected = turns
         omitted = 0
@@ -391,9 +508,14 @@ def search_conversations(query: str, limit: int = 10, max_hits_per_conv: int = 2
     return results[:limit]
 
 
-def render_handoff_markdown(data: dict) -> str:
+def render_handoff_markdown(data: dict, rescue_mode: bool = False) -> str:
+    header = (
+        f"# 🚑 Window Relay Rescue — {data['title'] or data['conversationId']}"
+        if rescue_mode
+        else f"# Window Relay Snapshot — {data['title'] or data['conversationId']}"
+    )
     lines = [
-        f"# Window Relay Snapshot — {data['title'] or data['conversationId']}",
+        header,
         "",
         f"- **Source Conversation**: `{data['conversationId']}`",
         f"- **Exported At**: `{datetime.now().isoformat(timespec='seconds')}`",
@@ -401,6 +523,15 @@ def render_handoff_markdown(data: dict) -> str:
     ]
     if data["projectId"]:
         lines.append(f"- **Project ID**: `{data['projectId']}`")
+
+    if rescue_mode:
+        last_user = next((t["text"] for t in reversed(data["turns"]) if t["role"] == "USER"), "")
+        if last_user:
+            lines.extend([
+                "",
+                "## 🚨 原窗口卡死前最后一条未完成提问（请优先直接回复并接着执行）",
+                last_user,
+            ])
 
     if data["artifacts"]:
         lines.extend(["", "## Artifacts"])
@@ -427,11 +558,17 @@ def cmd_list(args):
     rows = list_conversations(limit=args.limit, include_archived=args.include_archived)
     enriched = []
     for r in rows:
-        sz, turns = transcript_stats(r["id"])
-        code, label = classify_health(sz, turns)
+        m = transcript_metrics(r["id"])
+        code, label = classify_health(
+            m["sizeBytes"],
+            m["turns"],
+            m["lastCtxTokens"],
+            m["recentLatencySec"],
+            m["baseLatencySec"],
+            m["maxCtxTokens"],
+        )
         r = dict(r)
-        r["sizeBytes"] = sz
-        r["turns"] = turns
+        r.update(m)
         r["healthCode"] = code
         r["healthIcon"] = label.split(" ")[0]
         enriched.append(r)
@@ -446,9 +583,10 @@ def cmd_list(args):
     for r in enriched:
         mark = "*" if r["id"] == current_id else " "
         state = r.get("runState", "").replace("RUN_STATE_", "") or "DISK"
-        size_str = format_bytes(r["sizeBytes"])
+        ctx_str = format_tokens(r["lastCtxTokens"]) if r["lastCtxTokens"] else format_bytes(r["sizeBytes"])
+        lat_str = f"{r['baseLatencySec']:.1f}s->{r['recentLatencySec']:.1f}s" if r["latencySamples"] else "-"
         print(
-            f"{mark} {r['healthIcon']} {r['id']} | {state:<7} | {size_str:>8} | {r['turns']:>3}t | {r.get('updateTime', '')[:19]} | {r.get('title', '')}"
+            f"{mark} {r['healthIcon']} {r['id']} | {state:<7} | {ctx_str:>9} | {lat_str:>11} | {r['turns']:>3}t | {r.get('title', '')}"
         )
 
 
@@ -456,19 +594,26 @@ def cmd_health(args):
     rows = list_conversations(limit=max(args.limit, 40), include_archived=args.include_archived)
     report = []
     for r in rows:
-        sz, turns = transcript_stats(r["id"])
-        code, label = classify_health(sz, turns)
-        report.append({
+        m = transcript_metrics(r["id"])
+        code, label = classify_health(
+            m["sizeBytes"],
+            m["turns"],
+            m["lastCtxTokens"],
+            m["recentLatencySec"],
+            m["baseLatencySec"],
+            m["maxCtxTokens"],
+        )
+        item = {
             "id": r["id"],
             "title": r.get("title", ""),
             "runState": r.get("runState", ""),
-            "sizeBytes": sz,
-            "turns": turns,
             "healthCode": code,
             "healthLabel": label,
             "updateTime": r.get("updateTime", ""),
-        })
-    report.sort(key=lambda x: (x["sizeBytes"], x["turns"]), reverse=True)
+        }
+        item.update(m)
+        report.append(item)
+    report.sort(key=lambda x: (x["recentLatencySec"], x["lastCtxTokens"], x["sizeBytes"]), reverse=True)
     report = report[: args.limit]
 
     if args.json:
@@ -477,10 +622,12 @@ def cmd_health(args):
     if not report:
         print("No conversations found.")
         return
-    print("=== ANTIGRAVITY SESSION HEALTH REPORT (HEAVIEST FIRST) ===")
+    print("=== ANTIGRAVITY SESSION HEALTH REPORT (SLOWEST / HEAVIEST FIRST) ===")
     for r in report:
+        ctx_str = format_tokens(r["lastCtxTokens"]) if r["lastCtxTokens"] else format_bytes(r["sizeBytes"])
+        lat_str = f"{r['baseLatencySec']:.1f}s->{r['recentLatencySec']:.1f}s" if r["latencySamples"] else "-"
         print(
-            f"{r['healthLabel']:<32} | {format_bytes(r['sizeBytes']):>8} | {r['turns']:>3} turns | {r['id']} | {r['title']}"
+            f"{r['healthLabel']:<35} | {ctx_str:>9} | {lat_str:>11} | {r['turns']:>3}t | {r['title']}"
         )
 
 
@@ -574,9 +721,11 @@ def strip_health_badge(title: str) -> str:
     return BADGE_PREFIX_RE.sub("", title or "").strip()
 
 
-def update_conversation_badge(conv_id: str, clear: bool = False, title_hint: str = "") -> dict:
-    sz, turns = transcript_stats(conv_id)
-    code, label = classify_health(sz, turns)
+def update_conversation_badge(conv_id: str, clear: bool = False, title_hint: str = "", warn_only: bool = False) -> dict:
+    m = transcript_metrics(conv_id)
+    code, label = classify_health(
+        m["sizeBytes"], m["turns"], m["lastCtxTokens"], m["recentLatencySec"], m["baseLatencySec"]
+    )
     icon = label.split(" ")[0]
 
     base_title = title_hint
@@ -593,8 +742,7 @@ def update_conversation_badge(conv_id: str, clear: bool = False, title_hint: str
         return {"id": conv_id, "skipped": True, "reason": "no_title"}
 
     clean = strip_health_badge(base_title)
-    # Warn-only mode: keep healthy (GREEN) titles clean without a dot; only highlight YELLOW / RED
-    new_title = clean if (clear or code == "GREEN") else f"{icon} {clean}"
+    new_title = clean if (clear or (warn_only and code == "GREEN")) else f"{icon} {clean}"
     if new_title == base_title:
         return {"id": conv_id, "title": new_title, "changed": False, "healthCode": code}
 
@@ -611,14 +759,20 @@ def cmd_badge(args):
         results = []
         for r in rows:
             try:
-                results.append(update_conversation_badge(r["id"], clear=args.clear, title_hint=r.get("title", "")))
+                results.append(
+                    update_conversation_badge(
+                        r["id"], clear=args.clear, title_hint=r.get("title", ""), warn_only=args.warn_only
+                    )
+                )
             except Exception as exc:
                 results.append({"id": r["id"], "error": str(exc)})
         print(json.dumps(results, ensure_ascii=False, indent=2))
         return
 
     conv_id, meta = resolve_target_id(args.target)
-    res = update_conversation_badge(conv_id, clear=args.clear, title_hint=meta.get("title", ""))
+    res = update_conversation_badge(
+        conv_id, clear=args.clear, title_hint=meta.get("title", ""), warn_only=args.warn_only
+    )
     print(json.dumps(res, ensure_ascii=False, indent=2))
 
 
@@ -719,6 +873,7 @@ def main():
     p_badge = sub.add_parser("badge", help="Add or clear 🟢/🟡/🔴 health badges on sidebar titles")
     p_badge.add_argument("target", help="'all', 'current', 'latest', UUID/prefix, or title keyword")
     p_badge.add_argument("--clear", action="store_true", help="Remove health badges and restore original titles")
+    p_badge.add_argument("--warn-only", action="store_true", help="Only show 🟡/🔴 badges; keep healthy titles clean")
     p_badge.add_argument("--limit", type=int, default=30)
     p_badge.set_defaults(func=cmd_badge)
 

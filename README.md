@@ -1,7 +1,7 @@
 # Window Relay · 跨窗记忆接力与会话管家
 
 ![Antigravity Plugin](https://img.shields.io/badge/Antigravity-Plugin-6366F1?style=flat-square)
-![Version](https://img.shields.io/badge/version-2.0.0-10B981?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.1.0-10B981?style=flat-square)
 ![MCP App](https://img.shields.io/badge/MCP%20App-Sidebar%20%2B%20Side%20Pane-8B5CF6?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B%20stdlib%20only-3B82F6?style=flat-square)
 ![Zero Deps](https://img.shields.io/badge/pip%20%2F%20npm-Zero%20Install-F59E0B?style=flat-square)
@@ -12,16 +12,17 @@
 
 ---
 
-## What's New in v2.0.0 / 2.0 重大升级
+## What's New in v2.1.0 / 2.1 重大升级
 
-1. **🚦 Auto Left-Sidebar Health Badges (`hooks.json`) / 左侧对话列表自动亮红黄绿灯**
-   - A lightweight `Stop` lifecycle hook (`< 0.1s`) automatically prefixes your active conversation title in the left sidebar with `🟢` (Healthy), `🟡` (Growing), or `🔴` (Bloated — relay recommended).
-   - Glance at your sidebar anytime — **no need to ask the AI to check!** (And you can clear/restore all titles with one click.)
-2. **🖥️ Official Interactive MCP App Dashboard (`mcp_config.json`) / 官方可视化仪表盘**
-   - Opens right inside Antigravity as a **Left Sidebar full-page view (`global`)** or **Right Side Pane (`aux_pane`)**!
-   - Visual `🟢/🟡/🔴` bloat progress bars, live cross-window full-text search box, one-click **🚀 Relay to Fresh Window**, **👁 Preview Digest**, **📄 Export `HANDOFF.md`**, **📦 Safe Archive**, and **🚦 Sync / Clear Sidebar Badges** — **100% point-and-click, zero prompting needed.**
-3. **⚡ Zero `pip install` / Zero `npm install` for End Users**
-   - Pure Python 3 standard library stdio MCP server + pre-bundled self-contained single-file HTML (`mcp/app.html`).
+1. **🧠 3-Signal Adaptive Fluency Health Engine / 真实体感三信号健康检测**
+   - No longer judges naively by turn count alone: combines **real response latency drift (`base5 → recent5`)**, **real live/peak context tokens (`input_tokens + cache_read_tokens`)**, and **transcript weight** so snappy windows stay `🟢` while genuinely lagging windows accurately trigger `🟡` or `🔴`.
+2. **🚨 Stalled-Window Detection & 🚑 One-Click Rescue / 假死窗口检测与一键无损抢救**
+   - Automatically spots windows stuck in `RUNNING` or left unanswered for `>= 3 min`, pins them to the top with a `🚨 疑似假死` badge, and provides **🚑 一键抢救** to carry your full context + the exact last unanswered prompt into a brand-new window.
+3. **🚦 Auto Left-Sidebar Health Badges (`hooks.json`) & 🖥️ Interactive MCP App Dashboard**
+   - Lightweight `< 30ms` `Stop` hook updates only the active window's sidebar badge (`🟢/🟡/🔴`, plus optional `--warn-only` mode).
+   - Full interactive MCP App in Left Sidebar (`global`) & Right Side Pane (`aux_pane`) with real token & latency displays, instant cross-window search, digest preview + one-click copy, `HANDOFF.md` export, and safe archiving.
+4. **⚡ Zero `pip install` / Zero `npm install` for End Users**
+   - Pure Python 3 standard library stdio MCP server + pre-bundled single-file HTML (`mcp/app.html`). Mac/Linux `install.sh` auto-configures `python3`.
 
 ---
 

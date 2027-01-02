@@ -1,8 +1,8 @@
 {
   "name": "window-relay",
   "displayName": "Window Relay · 跨窗记忆接力",
-  "version": "2.0.0",
-  "description": "Zero-daemon Antigravity session & memory suite: auto sidebar health badges (🟢/🟡/🔴), interactive MCP App dashboard, cross-window memory handoff, full-text history search, HANDOFF.md export, and safe archiving.",
+  "version": "2.1.0",
+  "description": "Zero-dependency Antigravity session & memory suite: 3-signal fluency health badges (🟢/🟡/🔴), stalled-window rescue (🚨→🚑), interactive MCP App dashboard, cross-window memory handoff, full-text search, and HANDOFF.md export.",
   "author": {
     "name": "xiaoererer144",
     "url": "https://github.com/xiaoererer144"

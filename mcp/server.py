@@ -107,12 +107,13 @@ TOOLS = [
     {
         "name": "app_extract_brief",
         "title": "Extract handoff digest",
-        "description": "Extract a high-signal Markdown handoff digest from a conversation.",
+        "description": "Extract a high-signal Markdown handoff digest (or rescue brief) from a conversation.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "conversationId": {"type": "string"},
                 "maxTurns": {"type": "integer"},
+                "rescue": {"type": "boolean"},
             },
             "required": ["conversationId"],
         },
@@ -152,11 +153,39 @@ def build_dashboard_payload(limit: int = 30, include_archived: bool = False) -> 
     rows = rext.list_conversations(limit=limit, include_archived=include_archived)
     current_id = os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "")
     items = []
-    counts = {"RED": 0, "YELLOW": 0, "GREEN": 0}
+    counts = {"RED": 0, "YELLOW": 0, "GREEN": 0, "STALLED": 0}
     for r in rows:
-        sz, turns = rext.transcript_stats(r["id"])
-        code, label = rext.classify_health(sz, turns)
+        m = rext.transcript_metrics(r["id"])
+        is_cur = r["id"] == current_id
+        stalled = rext.is_window_stalled(r.get("runState", ""), m, is_current=is_cur)
+        code, label = rext.classify_health(
+            m["sizeBytes"],
+            m["turns"],
+            m["lastCtxTokens"],
+            m["recentLatencySec"],
+            m["baseLatencySec"],
+            m["maxCtxTokens"],
+        )
         counts[code] = counts.get(code, 0) + 1
+        if stalled:
+            counts["STALLED"] += 1
+        ctx_human = rext.format_tokens(m["lastCtxTokens"]) if m["lastCtxTokens"] else rext.format_bytes(m["sizeBytes"])
+        lat_human = (
+            f"{m['baseLatencySec']:.1f}s → {m['recentLatencySec']:.1f}s"
+            if m["latencySamples"]
+            else ""
+        )
+        bloat_pct = min(
+            100,
+            int(
+                max(
+                    m["lastCtxTokens"] / 400_000 if m["lastCtxTokens"] else m["sizeBytes"] / 1_500_000,
+                    m["maxCtxTokens"] / 500_000 if m["maxCtxTokens"] else 0,
+                    m["recentLatencySec"] / 1.5,
+                )
+                * 100
+            ),
+        )
         items.append({
             "id": r["id"],
             "title": r.get("title") or "(untitled)",
@@ -165,20 +194,28 @@ def build_dashboard_payload(limit: int = 30, include_archived: bool = False) -> 
             "projectId": r.get("projectId", ""),
             "updateTime": (r.get("updateTime") or "")[:19].replace("T", " "),
             "archived": bool(r.get("archived", False)),
-            "isCurrent": r["id"] == current_id,
-            "sizeBytes": sz,
-            "sizeHuman": rext.format_bytes(sz),
-            "turns": turns,
+            "isCurrent": is_cur,
+            "isStalled": stalled,
+            "stalledMinutes": m["lastLogAgeMin"] if stalled else 0.0,
+            "sizeBytes": m["sizeBytes"],
+            "sizeHuman": rext.format_bytes(m["sizeBytes"]),
+            "lastCtxTokens": m["lastCtxTokens"],
+            "ctxHuman": ctx_human,
+            "baseLatencySec": m["baseLatencySec"],
+            "recentLatencySec": m["recentLatencySec"],
+            "latencyHuman": lat_human,
+            "turns": m["turns"],
             "healthCode": code,
             "healthIcon": label.split(" ")[0],
             "healthLabel": label,
-            "bloatPct": min(100, int(max(sz / 1_800_000, turns / 320) * 100)),
+            "bloatPct": bloat_pct,
         })
-    items.sort(key=lambda x: (x["sizeBytes"], x["turns"]), reverse=True)
+    items.sort(key=lambda x: (1 if x["isStalled"] else 0, x["recentLatencySec"], x["lastCtxTokens"], x["sizeBytes"]), reverse=True)
     return {
         "hasServiceApi": bool(os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()),
         "summary": {
             "total": len(items),
+            "stalled": counts["STALLED"],
             "red": counts["RED"],
             "yellow": counts["YELLOW"],
             "green": counts["GREEN"],
@@ -241,8 +278,9 @@ def handle_tool_call(name: str, args: dict) -> dict:
     if name == "app_extract_brief":
         cid = str(args.get("conversationId") or "").strip()
         max_turns = int(args.get("maxTurns") or 24)
+        rescue = bool(args.get("rescue", False))
         data = rext.extract_conversation(cid, max_turns=max_turns)
-        md = rext.render_handoff_markdown(data)
+        md = rext.render_handoff_markdown(data, rescue_mode=rescue)
         return {
             "content": [{"type": "text", "text": f"Extracted brief for {cid}."}],
             "structuredContent": {"id": cid, "title": data["title"], "markdown": md},
